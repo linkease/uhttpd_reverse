@@ -215,11 +215,16 @@ static int client_parse_request(struct client *cl, char *data)
 
 static bool client_init_cb(struct client *cl, char *buf, int len)
 {
+	enum proxy_prefix_init_result proxy_ret;
 	char *newline;
 
 	newline = strstr(buf, "\r\n");
 	if (!newline)
 		return false;
+
+	proxy_ret = uh_proxy_prefix_try_init(cl, buf, len);
+	if (proxy_ret == PROXY_PREFIX_INIT_HANDLED)
+		return true;
 
 	if (newline == buf) {
 		ustream_consume(cl->us, 2);
@@ -513,6 +518,7 @@ static read_cb_t read_cbs[] = {
 	[CLIENT_STATE_INIT] = client_init_cb,
 	[CLIENT_STATE_HEADER] = client_header_cb,
 	[CLIENT_STATE_DATA] = client_data_cb,
+	[CLIENT_STATE_PROXY] = uh_proxy_prefix_client_cb,
 };
 
 void uh_client_read_cb(struct client *cl)
@@ -533,6 +539,7 @@ void uh_client_read_cb(struct client *cl)
 		if (!read_cbs[cl->state](cl, str, len)) {
 			if (len == us->r.buffer_len &&
 			    cl->state != CLIENT_STATE_DATA &&
+			    cl->state != CLIENT_STATE_PROXY &&
 			    cl->state != CLIENT_STATE_DONE)
 				uh_header_error(cl, 413, "Request Entity Too Large");
 			break;
@@ -570,6 +577,16 @@ void uh_client_notify_state(struct client *cl)
 	if (!s->write_error && cl->state != CLIENT_STATE_CLEANUP) {
 		if (cl->state == CLIENT_STATE_DATA)
 			return;
+
+		if (cl->state == CLIENT_STATE_PROXY) {
+			if (!s->eof)
+				return;
+
+			if (uh_proxy_prefix_client_eof(cl))
+				return client_close(cl);
+
+			return;
+		}
 
 		if (!s->eof || s->w.data_bytes)
 			return;
