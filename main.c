@@ -144,6 +144,7 @@ static int usage(const char *name)
 #endif
 		"	-h directory    Specify the document root, default is '.'\n"
 		"	-E string       Use given virtual URL as 404 error handler\n"
+		"	-F pfx=url      Proxy raw stream to http://IP:port, e.g. /apps=http://127.0.0.1:19290\n"
 		"	-b string       Use given charset for directory listings, default to UTF-8\n"
 		"	-I string       Use given filename as index for directories, multiple allowed\n"
 		"	-S              Do not follow symbolic links outside of the docroot\n"
@@ -193,6 +194,7 @@ static void init_defaults_pre(void)
 	conf.cgi_path = "/sbin:/usr/sbin:/bin:/usr/bin";
 	INIT_LIST_HEAD(&conf.cgi_alias);
 	INIT_LIST_HEAD(&conf.lua_prefix);
+	INIT_LIST_HEAD(&conf.proxy_prefixes);
 #if HAVE_UCODE
 	INIT_LIST_HEAD(&conf.ucode_prefix);
 #endif
@@ -293,7 +295,7 @@ int main(int argc, char **argv)
 	init_defaults_pre();
 	signal(SIGPIPE, SIG_IGN);
 
-	while ((ch = getopt(argc, argv, "A:ab:C:c:Dd:E:e:fh:H:I:i:K:k:L:l:m:N:n:O:o:P:p:qRr:Ss:T:t:U:u:Xx:y:")) != -1) {
+	while ((ch = getopt(argc, argv, "A:ab:C:c:Dd:E:e:F:fh:H:I:i:K:k:L:l:m:N:n:O:o:P:p:qRr:Ss:T:t:U:u:Xx:y:")) != -1) {
 		switch(ch) {
 #ifdef HAVE_TLS
 		case 'C':
@@ -355,6 +357,13 @@ int main(int argc, char **argv)
 				exit(1);
 			}
 			conf.error_handler = optarg;
+			break;
+
+		case 'F':
+			if (uh_proxy_prefix_add(optarg)) {
+				fprintf(stderr, "uhttpd: ignoring invalid proxy prefix: %s\n",
+						optarg);
+			}
 			break;
 
 		case 'I':

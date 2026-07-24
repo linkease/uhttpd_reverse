@@ -20,6 +20,7 @@
 #ifndef __UHTTPD_H
 #define __UHTTPD_H
 
+#include <sys/socket.h>
 #include <netinet/in.h>
 #include <limits.h>
 #include <dirent.h>
@@ -101,6 +102,7 @@ struct config {
 #ifdef HAVE_UCODE
 	struct list_head ucode_prefix;
 #endif
+	struct list_head proxy_prefixes;
 };
 
 struct auth_realm {
@@ -155,6 +157,7 @@ enum client_state {
 	CLIENT_STATE_INIT,
 	CLIENT_STATE_HEADER,
 	CLIENT_STATE_DATA,
+	CLIENT_STATE_PROXY,
 	CLIENT_STATE_DONE,
 	CLIENT_STATE_CLOSE,
 	CLIENT_STATE_CLEANUP,
@@ -209,6 +212,32 @@ struct dispatch_proc {
 	char *status_msg;
 };
 
+struct proxy_prefix {
+	struct list_head list;
+	char *prefix;
+	size_t prefix_len;
+	struct sockaddr_storage addr;
+	socklen_t addrlen;
+	int family;
+	bool backend_valid;
+};
+
+struct dispatch_proxy {
+	struct client *cl;
+	struct proxy_prefix *target;
+	struct uloop_fd conn;
+	struct ustream_fd sfd;
+	char *initial;
+	int initial_len;
+	int initial_off;
+	bool connecting;
+	bool client_eof;
+	bool header_complete;
+	bool upstream_open;
+	bool upstream_eof;
+	bool upstream_write_shutdown;
+};
+
 struct dispatch_handler {
 	struct list_head list;
 	bool script;
@@ -261,6 +290,7 @@ struct dispatch {
 			int fd;
 		} file;
 		struct dispatch_proc proc;
+		struct dispatch_proxy proxy;
 #ifdef HAVE_UBUS
 		struct dispatch_ubus ubus;
 #endif
@@ -327,6 +357,17 @@ void uh_handle_request(struct client *cl);
 void client_poll_post_data(struct client *cl);
 void uh_client_read_cb(struct client *cl);
 void uh_client_notify_state(struct client *cl);
+
+enum proxy_prefix_init_result {
+	PROXY_PREFIX_INIT_NO_MATCH,
+	PROXY_PREFIX_INIT_HANDLED,
+};
+
+int uh_proxy_prefix_add(const char *spec);
+enum proxy_prefix_init_result uh_proxy_prefix_try_init(struct client *cl, char *buf, int len);
+bool uh_proxy_prefix_client_cb(struct client *cl, char *buf, int len);
+void uh_proxy_prefix_client_write_cb(struct client *cl);
+bool uh_proxy_prefix_client_eof(struct client *cl);
 
 void uh_auth_add(const char *path, const char *user, const char *pass);
 bool uh_auth_check(struct client *cl, const char *path, const char *auth,
